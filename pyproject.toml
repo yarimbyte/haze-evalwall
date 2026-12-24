@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "haze-evalwall"
+dynamic = ["version"]
+description = "Watch the test of your own AI live on two terminal windows"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+authors = [{ name = "yarimbyte" }]
+
+[project.scripts]
+haze-evalwall = "haze_evalwall.app:main"
+
+[project.urls]
+Source = "https://github.com/yarimbyte/haze-evalwall"
+
+[tool.setuptools.dynamic]
+version = { file = "VERSION" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+haze_evalwall = ["py.typed", "languages/*.toml"]
+
+[tool.ruff]
+line-length = 140
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]
+ignore = ["SIM105", "RUF001", "RUF002", "RUF003", "E501"]

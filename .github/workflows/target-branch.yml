@@ -1,0 +1,37 @@
+name: target branch
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, edited]
+permissions:
+  contents: read
+jobs:
+  target:
+    # Renaming a merged pull request would check it again, and by then its version is always released.
+    if: github.event.pull_request.state == 'open'
+    name: target branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Only develop goes into main
+        env:
+          BASE: ${{ github.base_ref }}
+          HEAD: ${{ github.event.pull_request.head.repo.full_name }}:${{ github.head_ref }}
+          DEVELOP: ${{ github.repository }}:develop
+        run: |
+          if [ "$BASE" = main ] && [ "$HEAD" != "$DEVELOP" ]; then
+            echo "::error::Open this pull request against develop: use Edit next to its title to change the base branch."
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.base_ref == 'main'
+        with:
+          persist-credentials: false
+      - name: The version is new and has notes
+        if: github.base_ref == 'main'
+        run: |
+          version=$(cat VERSION)
+          if git ls-remote --exit-code --tags origin "refs/tags/v$version" >/dev/null; then
+            echo "::error::v$version is already released. Raise VERSION in a pull request to develop first."
+            exit 1
+          fi
+          sh .github/scripts/release-notes.sh

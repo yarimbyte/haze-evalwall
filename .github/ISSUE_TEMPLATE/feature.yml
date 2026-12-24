@@ -1,0 +1,13 @@
+name: Idea
+description: An improvement or a case it does not cover
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: Issues are public. Leave out personal data and secrets. English and Turkish are both fine.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What do you need, and when does it come up?
+    validations:
+      required: true
