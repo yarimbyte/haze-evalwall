@@ -127,10 +127,10 @@ class FollowTest(RunCase):
     def test_a_record_that_breaks_the_format_says_where(self) -> None:
         self.start("a")
         self.ask("x")
-        self.assertEqual(self.state(), {"refused": 'line 2: no question has the id "x"'})
+        self.assertEqual(self.state(), {"refused": 'line 2: no question has this id'})
         self.assertEqual((self.exam.over(), self.exam.times()), (False, (None, None, [])))
         self.exam, self.given["language"], self.specs = None, "tr", [ArmSpec(self.root / "a.jsonl", "Yeni")]
-        self.assertEqual(self.state()["refused"], "Yeni: 2. satır: \"x\" id'li bir soru yok")
+        self.assertEqual(self.state()["refused"], "Yeni: 2. satır: bu id ile bir soru yok")
 
 
 class TwoArmsTest(RunCase):
@@ -201,9 +201,7 @@ class WhatIsShownTest(RunCase):
             with self.subTest(line=line):
                 self.start("a")
                 self.write(line)
-                refused = self.state()["refused"]
-                self.assertIn(HIDDEN, refused)
-                self.assertNotRegex(refused, "(?i)kuzgun|ali@|532")
+                self.assertNotRegex(self.state()["refused"], "(?i)kuzgun|ali@|532")
 
     def test_a_text_is_masked_once_however_often_the_screen_asks(self) -> None:
         self.start("ab")
@@ -237,9 +235,12 @@ class HideTest(RunCase):
         shown = str(self.state())
         self.assertIn(HIDDEN, shown)
         self.assertNotRegex(shown, "zorlu|library")
-        self.write({"event": "answer", "id": "zorlu-7b"})
-        self.assertNotIn("zorlu", self.state()["refused"])
-        # The next run in the file says nothing of it.
+        # The next run in the file has another text at the same place.
+        (self.root / "prompts" / "one.md").write_text("always ask three times before you open the old green box", encoding="utf-8")
+        self.start("a", hide={"words": ["zorlu-7b"], "prompts": ["prompts"]})
+        self.answer("a", "I always ask three times before you open the old green box.")
+        self.assertNotIn("green", str(self.state()))
+        # The one after it hides nothing.
         self.start("a")
         self.answer("a", "I am zorlu-7b.")
         self.assertIn("zorlu", str(self.state()))
@@ -249,8 +250,6 @@ class HideTest(RunCase):
         self.answer("a", self.PASSAGE)
         self.assertEqual(list(self.state()), ["refused"])
         self.assertNotIn("gone", self.state()["refused"])
-        self.write({"event": "answer", "id": "library"})
-        self.assertNotIn("library", self.state()["refused"])
 
     def test_two_runs_are_hidden_together(self) -> None:
         self.specs = [ArmSpec(self.root / "a.jsonl", "Old"), ArmSpec(self.root / "b.jsonl", "New")]

@@ -94,11 +94,6 @@ class Files:
         return run, stamp[1] / 1e9
 
 
-def hidden_by(spec: ArmSpec, run: Run) -> tuple[list[str], list[Path]]:
-    """What the run itself says to hide; its paths are relative to the record's folder."""
-    return run.hide_words, [spec.path.parent / Path(place).expanduser() for place in run.hide_prompts]
-
-
 def read_arm(spec: ArmSpec, files: Files) -> Arm:
     run, changed_at = files.get(spec.path)
     if run is None:
@@ -109,7 +104,8 @@ def read_arm(spec: ArmSpec, files: Files) -> Arm:
     arm = Arm(
         spec.name, "running", entries, run.questions, run.repeat, run.began_at, None, run.name, run.asked, changed_at
     )  # fmt: skip
-    arm.hide_words, arm.hide_prompts = hidden_by(spec, run)
+    # Its paths are relative to the record's folder.
+    arm.hide_words, arm.hide_prompts = run.hide_words, [spec.path.parent / Path(place).expanduser() for place in run.hide_prompts]
     if len(run.results) == arm.answers:
         arm.status, arm.asked, arm.ended_at = "done", {}, list(run.results.values())[-1].at
     elif run.ended_at is not None:
@@ -280,20 +276,6 @@ def build_state(arms: list[Arm], mask: Mask, settings: Settings) -> dict[str, An
     return {"arms": shown, "questions": questions, "running": running, "latest": latest}
 
 
-def quoted(value: Any, mask: Mask, thought: bool) -> str:
-    """The beginning of a value of the record. Its texts are masked before they are quoted, where a border may be ``\\n``,
-    and the whole again, for a number."""
-
-    def masked(part: Any) -> Any:
-        if isinstance(part, str):
-            return mask(part, thought)
-        if isinstance(part, dict):
-            return {mask(name): masked(one) for name, one in part.items()}
-        return [masked(one) for one in part] if isinstance(part, list) else part
-
-    return mask(json.dumps(masked(value), ensure_ascii=False))[:60]
-
-
 class Exam:
     """The records of the arms, read on demand into the screen's state."""
 
@@ -301,26 +283,28 @@ class Exam:
         self.specs, self.settings = specs, settings
         self.files = Files()
         self._lock = threading.Lock()
-        self._hidden: tuple[list[str], list[Path]] | None = None
-        self._hide([], [])
+        self._masked_for: list[str] | None = None
+        self._mask_for([])
 
-    def _hide(self, words: list[str], prompts: list[Path]) -> bool:
-        """Makes the mask of the settings and of what the runs say to hide. ``False`` when a prompt of theirs cannot be
-        read: what it should hide would be shown."""
-        if (words, prompts) == self._hidden:
+    def _mask_for(self, arms: list[Arm]) -> bool:
+        """Makes the mask of the settings and of what the arms' runs say to hide, anew for each run: the next one in a file
+        may have another text at the same place. ``False`` when a prompt of theirs cannot be read: what it should hide
+        would be shown."""
+        runs = [arm.run for arm in arms]
+        if runs == self._masked_for:
             return True
         hide, shingles = self.settings.hide, set(self.settings.hide.shingles)
         try:
-            for place in prompts:
+            for place in (place for arm in arms for place in arm.hide_prompts):
                 if not (passages := prompt_shingles(place)):
                     return False
                 shingles |= passages
         except (OSError, ValueError):
             return False
         # This computer's own name and its user's are never shown.
-        words_too = [*hide.words, *words, platform.node(), getpass.getuser()]
-        self.mask = Mask(words_too, shingles, hide.folders, hide.patterns, hide.thoughts_about)
-        self._hidden = words, prompts
+        words = [*hide.words, *(word for arm in arms for word in arm.hide_words), platform.node(), getpass.getuser()]
+        self.mask = Mask(words, shingles, hide.folders, hide.patterns, hide.thoughts_about)
+        self._masked_for = runs
         return True
 
     def _arms(self) -> list[Arm]:
@@ -362,13 +346,9 @@ class Exam:
                 try:
                     arms.append(read_arm(spec, self.files))
                 except FormatError as problem:
-                    code, about = problem.code, dict(problem.about)
-                    if problem.run and not self._hide(*hidden_by(spec, problem.run)):
-                        code, about = "no_prompt", {}
-                    about["value"] = quoted(about.get("value"), self.mask, about.get("field") == "thought")
-                    said = self.settings.problems[code].format(**about)
+                    said = self.settings.problems[problem.code].format(**problem.about)
                     return {"refused": f"{spec.name}: {said}" if spec.name else said}
-            if not self._hide([word for arm in arms for word in arm.hide_words], [place for arm in arms for place in arm.hide_prompts]):
+            if not self._mask_for(arms):
                 return {"refused": self.settings.problems["no_prompt"]}
             return build_state(arms, self.mask, self.settings)
 

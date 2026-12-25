@@ -22,12 +22,11 @@ Key = tuple[str, int]  # a question's id, and which of its attempts
 
 class FormatError(Exception):
     """A line that is not as the format says. ``code`` names a sentence of the language files ([problems]). ``value`` is
-    what stood there, a text of the run: whoever shows it masks it first."""
+    what stood there, for the test that writes the line: the screen only names the line, a text of the run may be private."""
 
     def __init__(self, code: str, **about: Any) -> None:
         super().__init__(f"{code}: " + ", ".join(f"{name} {str(value)[:60]}" for name, value in about.items()))
         self.code, self.about = code, about
-        self.run: Run | None = None  # the run the line is in, when it has begun
 
 
 @dataclass(frozen=True)
@@ -160,8 +159,7 @@ def parse(text: str) -> Run | None:
         try:
             reader.read(number, raw)
         except FormatError as found:
-            if problem is None:
-                problem, found.run = found, reader.run
+            problem = problem or found
         else:
             problem = problem if reader.run is before else None
     if problem:
@@ -184,13 +182,16 @@ def _start(line: _Line, at: float) -> Run:
         questions.append(question)
     if not questions:
         raise line.wrong("questions", [])
-    hide = _Line(line.number, line.get("hide", dict, {}))
-    words, prompts = _texts(hide, "words"), _texts(hide, "prompts")
+    hide = line.get("hide", dict, {})
+    # A name it does not know would hide nothing, and nobody would notice.
+    if unknown := set(hide) - {"words", "prompts"}:
+        raise line.wrong("hide", min(unknown))
+    words, prompts = (_texts(_Line(line.number, hide), name) for name in ("words", "prompts"))
     return Run(f"{line.number}@{at}", questions, line.count("repeat"), at, words, prompts)
 
 
 def _texts(line: _Line, name: str) -> list[str]:
-    """One that has no letter or digit would hide nothing, and nobody would notice."""
+    """One that has no letter or digit would hide nothing either."""
     found = line.get(name, list, [])
     for value in found:
         if not isinstance(value, str) or not any(map(str.isalnum, value)):
@@ -245,7 +246,7 @@ class Record:
         path: str | Path,
         questions: Iterable[Mapping[str, Any]],
         repeat: int = 1,
-        hide: Mapping[str, Iterable[str]] | None = None,
+        hide: Mapping[str, list[str]] | None = None,
     ) -> None:
         self.path = Path(path)
         self._lock = threading.Lock()
@@ -254,7 +255,7 @@ class Record:
         self._took: dict[Key, float] = {}
         self._check, self._count = Reader(), 0
         line = {"event": "start", "format": FORMAT, "repeat": repeat, "questions": [dict(q) for q in questions]}
-        self._write({**line, "hide": {name: list(texts) for name, texts in hide.items()}} if hide else line)
+        self._write({**line, "hide": dict(hide)} if hide else line)
 
     def _write(self, line: dict[str, Any]) -> None:
         raw = json.dumps({"event": line["event"], "at": round(time.time(), 1), **line}, ensure_ascii=False, allow_nan=False)

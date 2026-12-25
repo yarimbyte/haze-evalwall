@@ -58,4 +58,4 @@ Write it also when the test stops early. The screen then says so instead of wait
 
 ## When a line is not like this
 
-The screen shows what is wrong and in which line, until a later run begins in the file. Fields that are not listed here are left alone, so you can add your own.
+The screen says in which line something is wrong, without quoting it, until a later run begins in the file. Fields of a line that are not listed here are left alone, so you can add your own; inside `hide` an unknown name is a mistake.

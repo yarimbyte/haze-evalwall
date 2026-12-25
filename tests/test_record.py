@@ -114,10 +114,12 @@ class WriteTest(unittest.TestCase):
             Record(path, questions, hide={"words": ["my-model-7b"], "prompts": ["prompts"]})
             run = parse(path.read_text(encoding="utf-8"))
             self.assertEqual((run.hide_words, run.hide_prompts), (["my-model-7b"], ["prompts"]))
-            for wrong in ({"words": "my-model-7b"}, {"words": ["..."]}, {"prompts": [""]}, {"words": [7]}):
+            for wrong in ({"words": "my-model-7b"}, {"words": ["..."]}, {"word": ["my-model-7b"]}, {"prompts": [""]}, {"words": [7]}):
                 line = {"event": "start", "at": 1, "format": 1, "questions": questions, "hide": wrong}
                 with self.assertRaises(FormatError):
                     parse(json.dumps(line) + "\n")
+                with self.assertRaises(ValueError):
+                    Record(path, questions, hide=wrong)
 
     def test_every_line_can_be_read_at_once(self) -> None:
         record = Record(self.path, QUESTIONS)
