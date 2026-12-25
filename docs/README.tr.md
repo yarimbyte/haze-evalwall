@@ -25,7 +25,7 @@ haze-evalwall testi yalnızca gösterir. Soruları sormak ve cevaplara not verme
 Python 3.11 ya da üstü ve [git](https://git-scm.com) yeter, başka bir şey gerekmez:
 
 ```sh
-pip install "haze-evalwall @ git+https://github.com/yarimbyte/haze-evalwall@v0.1.0"
+pip install "haze-evalwall @ git+https://github.com/yarimbyte/haze-evalwall@v0.1.1"
 haze-evalwall --example --language tr
 ```
 
@@ -110,6 +110,8 @@ orada `nvidia-smi` kurulu olmalı. Windows bilgisayarın kendi kartı ve başka 
 - Testiniz ekrana bağlı değildir. Ekranı geç açsanız da kapatsanız da test sürer.
 
 Bu ekranı kendi asistanımızın testleri için yaptık.
+
+Kodu yapay zekâ yardımıyla yazdık.
 
 ## Katkı
 

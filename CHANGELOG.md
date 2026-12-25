@@ -4,6 +4,10 @@ Versions follow semantic versioning. The version is in `VERSION` and in the git 
 
 ## Unreleased
 
+## 0.1.1
+
+- Both READMEs say that the code was written with the help of AI. The code is unchanged.
+
 ## 0.1.0
 
 First version.
