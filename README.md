@@ -25,7 +25,7 @@ haze-evalwall only shows a test. Asking the questions and grading the answers st
 You need Python 3.11 or newer and [git](https://git-scm.com), nothing else:
 
 ```sh
-pip install "haze-evalwall @ git+https://github.com/yarimbyte/haze-evalwall@v0.1.0"
+pip install "haze-evalwall @ git+https://github.com/yarimbyte/haze-evalwall@v0.2.0"
 haze-evalwall --example
 ```
 
@@ -110,6 +110,8 @@ then says "not measured".
 - Your test does not depend on the screen. Open it late or close it, and the test goes on.
 
 Our own assistant's tests are why we built this screen.
+
+We wrote the code with the help of AI.
 
 ## Taking part
 

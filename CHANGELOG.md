@@ -4,6 +4,16 @@ Versions follow semantic versioning. The version is in `VERSION` and in the git 
 
 ## Unreleased
 
+## 0.2.0
+
+- A run can say itself what to hide: `hide` in the `start` line of the record, `hide=` of `Record`. It works too when the
+  screen was opened before the run. Records without it stay as they are.
+- A result can say why there is no answer: `reason` in its line, `reason=` of `Record.result`. The screen shows it where the
+  answer would stand.
+- For a program that opens the screen itself: `app.main` takes the ports it may use, and `--settings`, `--language` and
+  `--name` are refused next to the program's own settings instead of being left aside.
+- Both READMEs say that the code was written with the help of AI.
+
 ## 0.1.0
 
 First version.

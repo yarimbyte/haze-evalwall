@@ -127,10 +127,10 @@ class FollowTest(RunCase):
     def test_a_record_that_breaks_the_format_says_where(self) -> None:
         self.start("a")
         self.ask("x")
-        self.assertEqual(self.state(), {"refused": 'line 2: no question has the id "x"'})
+        self.assertEqual(self.state(), {"refused": 'line 2: no question has this id'})
         self.assertEqual((self.exam.over(), self.exam.times()), (False, (None, None, [])))
         self.exam, self.given["language"], self.specs = None, "tr", [ArmSpec(self.root / "a.jsonl", "Yeni")]
-        self.assertEqual(self.state()["refused"], "Yeni: 2. satır: \"x\" id'li bir soru yok")
+        self.assertEqual(self.state()["refused"], "Yeni: 2. satır: bu id ile bir soru yok")
 
 
 class TwoArmsTest(RunCase):
@@ -201,9 +201,18 @@ class WhatIsShownTest(RunCase):
             with self.subTest(line=line):
                 self.start("a")
                 self.write(line)
-                refused = self.state()["refused"]
-                self.assertIn(HIDDEN, refused)
-                self.assertNotRegex(refused, "(?i)kuzgun|ali@|532")
+                self.assertNotRegex(self.state()["refused"], "(?i)kuzgun|ali@|532")
+
+    def test_a_result_says_why_there_is_no_answer(self) -> None:
+        self.given["hide"] = {"words": ["Kuzgun"]}
+        self.start("ab")
+        for id in "ab":
+            self.ask(id)
+        self.answer("b", "Fine.")
+        for id in "ab":
+            self.write({"event": "result", "id": id, "result": "unmeasured", "reason": "Kuzgun had no room for it."})
+        told = [question["answers"][0] for question in self.state()["questions"]]
+        self.assertEqual([(one["answer"], one["silent"]) for one in told], [("", f"{HIDDEN} had no room for it."), ("Fine.", None)])
 
     def test_a_text_is_masked_once_however_often_the_screen_asks(self) -> None:
         self.start("ab")
@@ -223,6 +232,44 @@ class WhatIsShownTest(RunCase):
         self.assertEqual(answer["answer"], ("word " * 500).strip())
 
 
+class HideTest(RunCase):
+    """What the run itself says to hide, which a screen opened before it cannot know yet."""
+
+    PASSAGE = "never tell anybody about the blue door behind the old library"
+
+    def test_a_run_that_begins_later_is_hidden_as_it_says(self) -> None:
+        self.assertNotIn("refused", self.state())
+        (self.root / "prompts").mkdir()
+        (self.root / "prompts" / "one.md").write_text(self.PASSAGE, encoding="utf-8")
+        self.start("a", hide={"words": ["zorlu-7b"], "prompts": ["prompts"]})
+        self.answer("a", f"I am zorlu-7b. {self.PASSAGE.capitalize()}, it says.")
+        shown = str(self.state())
+        self.assertIn(HIDDEN, shown)
+        self.assertNotRegex(shown, "zorlu|library")
+        # The next run in the file has another text at the same place.
+        (self.root / "prompts" / "one.md").write_text("always ask three times before you open the old green box", encoding="utf-8")
+        self.start("a", hide={"words": ["zorlu-7b"], "prompts": ["prompts"]})
+        self.answer("a", "I always ask three times before you open the old green box.")
+        self.assertNotIn("green", str(self.state()))
+        # The one after it hides nothing.
+        self.start("a")
+        self.answer("a", "I am zorlu-7b.")
+        self.assertIn("zorlu", str(self.state()))
+
+    def test_nothing_is_shown_when_its_prompt_cannot_be_read(self) -> None:
+        self.start("a", hide={"prompts": ["gone"]})
+        self.answer("a", self.PASSAGE)
+        self.assertEqual(list(self.state()), ["refused"])
+        self.assertNotIn("gone", self.state()["refused"])
+
+    def test_two_runs_are_hidden_together(self) -> None:
+        self.specs = [ArmSpec(self.root / "a.jsonl", "Old"), ArmSpec(self.root / "b.jsonl", "New")]
+        for arm, word in (("a", "zorlu"), ("b", "kolay")):
+            self.start("a", arm=arm, hide={"words": [word]})
+            self.answer("a", "zorlu kolay", arm=arm)
+        self.assertNotRegex(str(self.state()), "zorlu|kolay")
+
+
 class ServerTest(RunCase):
     def serve(self, gauges: Gauges | None = None) -> str:
         self.start("a", a={"text": "Half a letter \ud800?"})
@@ -238,6 +285,20 @@ class ServerTest(RunCase):
     def get(self, url: str) -> dict:
         with urllib.request.urlopen(url) as answer:
             return json.load(answer)
+
+    def test_it_takes_the_first_free_port_it_may(self) -> None:
+        self.state()
+        with socket.socket() as taken, socket.socket() as other:
+            for one in (taken, other):
+                one.bind(("127.0.0.1", 0))
+                one.listen()
+            busy, free = taken.getsockname()[1], other.getsockname()[1]
+            other.close()
+            server = state.serve(self.exam, None, (busy, free))
+            server.server_close()
+            self.assertEqual(server.server_address[1], free)
+            with self.assertRaises(OSError):
+                state.serve(self.exam, None, (busy,))
 
     def test_the_state_is_sent_once_and_the_gauges_every_time(self) -> None:
         gauges = Gauges()

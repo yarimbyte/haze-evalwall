@@ -9,6 +9,7 @@ import sys
 import tempfile
 import threading
 import time
+from collections.abc import Iterable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -110,8 +111,9 @@ def arguments() -> argparse.ArgumentParser:
     return parser
 
 
-def main(argv: list[str] | None = None, given: settings.Settings | None = None) -> int:
-    """``given``: a program's own settings, in the place of a settings file."""
+def main(argv: list[str] | None = None, given: settings.Settings | None = None, ports: Iterable[int] = (0,)) -> int:
+    """``given``: a program's own settings, in the place of a settings file. ``ports``: the ports of this computer the
+    two windows may get their data from, the first free one; 0 is any."""
     parser = arguments()
     args = parser.parse_args(argv)
     if sum((args.run is not None, bool(args.arm), args.example)) != 1:
@@ -130,16 +132,18 @@ def main(argv: list[str] | None = None, given: settings.Settings | None = None) 
     for path in [Path(run) for _, run in args.arm] or [args.run]:
         if again and not path.is_file():
             parser.error(f"{path} is not there, so there is nothing to play again")
+    if given and (args.settings or args.language or args.name):
+        parser.error("--settings, --language and --name are set by the program that opened the screen")
     try:
         chosen = given or settings.load(args.settings, args.language, args.name)
     except settings.SettingsError as problem:
         parser.error(str(problem))
     if sys.platform != "win32":
         parser.error("the two windows need Windows; a record can be written on any system")
-    return show(parser, args, chosen)
+    return show(parser, args, chosen, ports)
 
 
-def show(parser: argparse.ArgumentParser, args: argparse.Namespace, chosen: settings.Settings) -> int:
+def show(parser: argparse.ArgumentParser, args: argparse.Namespace, chosen: settings.Settings, ports: Iterable[int]) -> int:
     from . import window
 
     window.real_pixels()
@@ -158,7 +162,10 @@ def show(parser: argparse.ArgumentParser, args: argparse.Namespace, chosen: sett
         if refused := exam.state().get("refused"):
             print(refused, file=sys.stderr)
             return 1
-        server = state.serve(exam, meters)
+        try:
+            server = state.serve(exam, meters, ports)
+        except OSError as problem:
+            parser.error(str(problem))
         threading.Thread(target=server.serve_forever, daemon=True).start()
         reader = gauges.Reader(meters, args.gauges_ssh, exam.over) if meters and args.gauges_ssh else None
         if reader:

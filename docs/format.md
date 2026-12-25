@@ -21,6 +21,7 @@ Every line has `event` and `at`, the moment in seconds since 1970 (Unix time).
 | `format` | `1` |
 | `questions` | All questions of the run, in order. Each has an `id` of its own and a `text`. With `"follow_up": true` the screen says that the question goes on from the one before |
 | `repeat` | How often each question is asked. Without it, once |
+| `hide` | What the screen hides in this run besides its [settings](settings.md#what-is-hidden): `{"words": ["my-model-7b"], "prompts": ["prompts"]}`. Paths of `prompts` are relative to the record's folder. When one cannot be read, the screen shows nothing of the run |
 
 A file may hold several runs, one after the other. The screen shows the last one.
 
@@ -48,6 +49,7 @@ Leave the line out when no answer came, for example after a timeout.
 |---|---|
 | `result` | `right`, `flawed`, `wrong`, `skipped`, `unmeasured`, or a name from your [settings](settings.md#results) |
 | `seconds` | How long the answer took. Without it, the answer does not count for the average |
+| `reason` | Why there is no answer, in a sentence, such as `"The time was up."`. The screen shows it where the answer would stand |
 
 Each answer has one result. Your test decides it; the screen only counts.
 
@@ -57,4 +59,4 @@ Write it also when the test stops early. The screen then says so instead of wait
 
 ## When a line is not like this
 
-The screen shows what is wrong and in which line, until a later run begins in the file. Fields that are not listed here are left alone, so you can add your own.
+The screen says in which line something is wrong, without quoting it, until a later run begins in the file. Fields of a line that are not listed here are left alone, so you can add your own; inside `hide` an unknown name is a mistake.

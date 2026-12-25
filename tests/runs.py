@@ -29,9 +29,9 @@ class RunCase(unittest.TestCase):
         with (self.root / f"{arm}.jsonl").open("a", encoding="utf-8", newline="") as handle:
             handle.write(json.dumps({"at": self.now, **line}) + "\n")
 
-    def start(self, ids: str, arm: str = "a", repeat: int = 1, **about: Any) -> None:
+    def start(self, ids: str, arm: str = "a", repeat: int = 1, hide: dict[str, Any] | None = None, **about: Any) -> None:
         questions = [{"id": id, "text": f"What is {id}?", **about.get(id, {})} for id in ids]
-        self.write({"event": "start", "format": 1, "repeat": repeat, "questions": questions}, arm)
+        self.write({"event": "start", "format": 1, "repeat": repeat, "questions": questions, "hide": hide}, arm)
 
     def ask(self, id: str, arm: str = "a", attempt: int = 1) -> None:
         self.write({"event": "ask", "id": id, "attempt": attempt}, arm)
