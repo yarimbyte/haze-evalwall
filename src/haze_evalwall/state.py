@@ -10,6 +10,7 @@ Every text of the run goes through :class:`~haze_evalwall.mask.Mask` first, a re
 
 from __future__ import annotations
 
+import contextlib
 import getpass
 import hashlib
 import json
@@ -19,6 +20,7 @@ import sys
 import threading
 import time
 from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -26,7 +28,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 from .gauges import Gauges
-from .mask import Mask
+from .mask import Mask, prompt_shingles
 from .record import Answer, FormatError, Key, Question, Result, Run, parse
 from .settings import Settings
 
@@ -62,6 +64,8 @@ class Arm:
     run: str = ""
     asked: dict[Key, float] = field(default_factory=dict)
     changed_at: float = 0.0
+    hide_words: list[str] = field(default_factory=list)
+    hide_prompts: list[Path] = field(default_factory=list)
 
     @property
     def answers(self) -> int | None:
@@ -90,6 +94,11 @@ class Files:
         return run, stamp[1] / 1e9
 
 
+def hidden_by(spec: ArmSpec, run: Run) -> tuple[list[str], list[Path]]:
+    """What the run itself says to hide; its paths are relative to the record's folder."""
+    return run.hide_words, [spec.path.parent / Path(place).expanduser() for place in run.hide_prompts]
+
+
 def read_arm(spec: ArmSpec, files: Files) -> Arm:
     run, changed_at = files.get(spec.path)
     if run is None:
@@ -100,6 +109,7 @@ def read_arm(spec: ArmSpec, files: Files) -> Arm:
     arm = Arm(
         spec.name, "running", entries, run.questions, run.repeat, run.began_at, None, run.name, run.asked, changed_at
     )  # fmt: skip
+    arm.hide_words, arm.hide_prompts = hidden_by(spec, run)
     if len(run.results) == arm.answers:
         arm.status, arm.asked, arm.ended_at = "done", {}, list(run.results.values())[-1].at
     elif run.ended_at is not None:
@@ -291,10 +301,27 @@ class Exam:
         self.specs, self.settings = specs, settings
         self.files = Files()
         self._lock = threading.Lock()
-        hide = settings.hide
+        self._hidden: tuple[list[str], list[Path]] | None = None
+        self._hide([], [])
+
+    def _hide(self, words: list[str], prompts: list[Path]) -> bool:
+        """Makes the mask of the settings and of what the runs say to hide. ``False`` when a prompt of theirs cannot be
+        read: what it should hide would be shown."""
+        if (words, prompts) == self._hidden:
+            return True
+        hide, shingles = self.settings.hide, set(self.settings.hide.shingles)
+        try:
+            for place in prompts:
+                if not (passages := prompt_shingles(place)):
+                    return False
+                shingles |= passages
+        except (OSError, ValueError):
+            return False
         # This computer's own name and its user's are never shown.
-        words = [*hide.words, platform.node(), getpass.getuser()]
-        self.mask = Mask(words, hide.shingles, hide.folders, hide.patterns, hide.thoughts_about)
+        words_too = [*hide.words, *words, platform.node(), getpass.getuser()]
+        self.mask = Mask(words_too, shingles, hide.folders, hide.patterns, hide.thoughts_about)
+        self._hidden = words, prompts
+        return True
 
     def _arms(self) -> list[Arm]:
         return [read_arm(spec, self.files) for spec in self.specs]
@@ -335,9 +362,14 @@ class Exam:
                 try:
                     arms.append(read_arm(spec, self.files))
                 except FormatError as problem:
-                    about = {**problem.about, "value": quoted(problem.about.get("value"), self.mask, problem.about.get("field") == "thought")}
-                    said = self.settings.problems[problem.code].format(**about)
+                    code, about = problem.code, dict(problem.about)
+                    if problem.run and not self._hide(*hidden_by(spec, problem.run)):
+                        code, about = "no_prompt", {}
+                    about["value"] = quoted(about.get("value"), self.mask, about.get("field") == "thought")
+                    said = self.settings.problems[code].format(**about)
                     return {"refused": f"{spec.name}: {said}" if spec.name else said}
+            if not self._hide([word for arm in arms for word in arm.hide_words], [place for arm in arms for place in arm.hide_prompts]):
+                return {"refused": self.settings.problems["no_prompt"]}
             return build_state(arms, self.mask, self.settings)
 
 
@@ -389,6 +421,9 @@ class Server(ThreadingHTTPServer):
             super().handle_error(request, client_address)
 
 
-def serve(exam: Exam, gauges: Gauges | None = None) -> Server:
-    """Only this computer reaches it, on a port that was free."""
-    return Server(("127.0.0.1", 0), handler(exam, gauges))
+def serve(exam: Exam, gauges: Gauges | None = None, ports: Iterable[int] = (0,)) -> Server:
+    """Only this computer reaches it, on the first of ``ports`` that is free; 0 is any free one."""
+    for port in ports:
+        with contextlib.suppress(OSError):
+            return Server(("127.0.0.1", port), handler(exam, gauges))
+    raise OSError("no port is free")

@@ -27,6 +27,7 @@ class FormatError(Exception):
     def __init__(self, code: str, **about: Any) -> None:
         super().__init__(f"{code}: " + ", ".join(f"{name} {str(value)[:60]}" for name, value in about.items()))
         self.code, self.about = code, about
+        self.run: Run | None = None  # the run the line is in, when it has begun
 
 
 @dataclass(frozen=True)
@@ -59,6 +60,8 @@ class Run:
     questions: list[Question]
     repeat: int
     began_at: float
+    hide_words: list[str] = field(default_factory=list)
+    hide_prompts: list[str] = field(default_factory=list)
     asked: dict[Key, float] = field(default_factory=dict)  # the open questions, the one asked last at the end
     answers: dict[Key, Answer] = field(default_factory=dict)
     results: dict[Key, Result] = field(default_factory=dict)  # in the order they came
@@ -157,7 +160,8 @@ def parse(text: str) -> Run | None:
         try:
             reader.read(number, raw)
         except FormatError as found:
-            problem = problem or found
+            if problem is None:
+                problem, found.run = found, reader.run
         else:
             problem = problem if reader.run is before else None
     if problem:
@@ -180,7 +184,18 @@ def _start(line: _Line, at: float) -> Run:
         questions.append(question)
     if not questions:
         raise line.wrong("questions", [])
-    return Run(f"{line.number}@{at}", questions, line.count("repeat"), at)
+    hide = _Line(line.number, line.get("hide", dict, {}))
+    words, prompts = _texts(hide, "words"), _texts(hide, "prompts")
+    return Run(f"{line.number}@{at}", questions, line.count("repeat"), at, words, prompts)
+
+
+def _texts(line: _Line, name: str) -> list[str]:
+    """One that has no letter or digit would hide nothing, and nobody would notice."""
+    found = line.get(name, list, [])
+    for value in found:
+        if not isinstance(value, str) or not any(map(str.isalnum, value)):
+            raise line.wrong(name, value)
+    return found
 
 
 def _steps(line: _Line) -> list[dict[str, str]]:
@@ -221,16 +236,25 @@ class Record:
 
     A file that is already there is added to: the screen shows its last run. A wrong call raises ``ValueError``. The test
     does not depend on the file: the first write that fails is reported once and ends the record, not the test.
+
+    ``hide``: what the screen hides in this run besides its settings, ``{"words": [...], "prompts": [...]}``.
     """
 
-    def __init__(self, path: str | Path, questions: Iterable[Mapping[str, Any]], repeat: int = 1) -> None:
+    def __init__(
+        self,
+        path: str | Path,
+        questions: Iterable[Mapping[str, Any]],
+        repeat: int = 1,
+        hide: Mapping[str, Iterable[str]] | None = None,
+    ) -> None:
         self.path = Path(path)
         self._lock = threading.Lock()
         self._lost = False
         self._asked: dict[Key, float] = {}
         self._took: dict[Key, float] = {}
         self._check, self._count = Reader(), 0
-        self._write({"event": "start", "format": FORMAT, "repeat": repeat, "questions": [dict(q) for q in questions]})
+        line = {"event": "start", "format": FORMAT, "repeat": repeat, "questions": [dict(q) for q in questions]}
+        self._write({**line, "hide": {name: list(texts) for name, texts in hide.items()}} if hide else line)
 
     def _write(self, line: dict[str, Any]) -> None:
         raw = json.dumps({"event": line["event"], "at": round(time.time(), 1), **line}, ensure_ascii=False, allow_nan=False)

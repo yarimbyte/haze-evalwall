@@ -21,6 +21,7 @@ Every line has `event` and `at`, the moment in seconds since 1970 (Unix time).
 | `format` | `1` |
 | `questions` | All questions of the run, in order. Each has an `id` of its own and a `text`. With `"follow_up": true` the screen says that the question goes on from the one before |
 | `repeat` | How often each question is asked. Without it, once |
+| `hide` | What the screen hides in this run besides its [settings](settings.md#what-is-hidden): `{"words": ["my-model-7b"], "prompts": ["prompts"]}`. Paths of `prompts` are relative to the record's folder. When one cannot be read, the screen shows nothing of the run |
 
 A file may hold several runs, one after the other. The screen shows the last one.
 

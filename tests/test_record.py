@@ -107,6 +107,18 @@ class WriteTest(unittest.TestCase):
         self.assertEqual((run.results["a", 2].seconds, run.results["b", 1].seconds), (0.0, 1.3))
         self.assertIsNotNone(run.ended_at)
 
+    def test_a_run_can_say_what_to_hide(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "run.jsonl"
+            questions = [{"id": "a", "text": "One?"}]
+            Record(path, questions, hide={"words": ["my-model-7b"], "prompts": ["prompts"]})
+            run = parse(path.read_text(encoding="utf-8"))
+            self.assertEqual((run.hide_words, run.hide_prompts), (["my-model-7b"], ["prompts"]))
+            for wrong in ({"words": "my-model-7b"}, {"words": ["..."]}, {"prompts": [""]}, {"words": [7]}):
+                line = {"event": "start", "at": 1, "format": 1, "questions": questions, "hide": wrong}
+                with self.assertRaises(FormatError):
+                    parse(json.dumps(line) + "\n")
+
     def test_every_line_can_be_read_at_once(self) -> None:
         record = Record(self.path, QUESTIONS)
         record.ask("a")

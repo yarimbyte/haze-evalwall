@@ -64,5 +64,8 @@ apostrophe.
 Paths are relative to the settings file, and the files are UTF-8. When one is missing, cannot be read or has nothing to
 hide in it, the screen does not open.
 
+A test can also say itself what to hide, in the [`start`](format.md#start-a-run-begins) line of its record. That helps when
+the screen is opened before the test and the test decides which model or instructions it uses.
+
 **It knows forms and lists, nothing else.** A name that is on no list is shown. Look at the finished run yourself before
 you show it to anybody. The record itself is not changed: everything is in it.
