@@ -22,7 +22,7 @@ Key = tuple[str, int]  # a question's id, and which of its attempts
 
 class FormatError(Exception):
     """A line that is not as the format says. ``code`` names a sentence of the language files ([problems]). ``value`` is
-    what stood there, a text of the run: whoever shows it masks it first."""
+    what stood there, for the test that writes the line: the screen only names the line, a text of the run may be private."""
 
     def __init__(self, code: str, **about: Any) -> None:
         super().__init__(f"{code}: " + ", ".join(f"{name} {str(value)[:60]}" for name, value in about.items()))
@@ -49,6 +49,7 @@ class Result:
     result: str
     seconds: float | None
     at: float
+    reason: str = ""  # why there is no answer
 
 
 @dataclass
@@ -59,6 +60,8 @@ class Run:
     questions: list[Question]
     repeat: int
     began_at: float
+    hide_words: list[str] = field(default_factory=list)
+    hide_prompts: list[str] = field(default_factory=list)
     asked: dict[Key, float] = field(default_factory=dict)  # the open questions, the one asked last at the end
     answers: dict[Key, Answer] = field(default_factory=dict)
     results: dict[Key, Result] = field(default_factory=dict)  # in the order they came
@@ -142,7 +145,7 @@ class Reader:
             seconds = line.get("seconds", (int, float), None)
             if seconds is not None and seconds < 0:
                 raise line.wrong("seconds", seconds)
-            run.results[key] = Result(line.get("result", str), seconds, at)
+            run.results[key] = Result(line.get("result", str), seconds, at, line.get("reason", str, ""))
             run.asked.pop(key, None)
 
 
@@ -180,7 +183,21 @@ def _start(line: _Line, at: float) -> Run:
         questions.append(question)
     if not questions:
         raise line.wrong("questions", [])
-    return Run(f"{line.number}@{at}", questions, line.count("repeat"), at)
+    hide = line.get("hide", dict, {})
+    # A name it does not know would hide nothing, and nobody would notice.
+    if unknown := set(hide) - {"words", "prompts"}:
+        raise line.wrong("hide", min(unknown))
+    words, prompts = (_texts(_Line(line.number, hide), name) for name in ("words", "prompts"))
+    return Run(f"{line.number}@{at}", questions, line.count("repeat"), at, words, prompts)
+
+
+def _texts(line: _Line, name: str) -> list[str]:
+    """One that has no letter or digit would hide nothing either."""
+    found = line.get(name, list, [])
+    for value in found:
+        if not isinstance(value, str) or not any(map(str.isalnum, value)):
+            raise line.wrong(name, value)
+    return found
 
 
 def _steps(line: _Line) -> list[dict[str, str]]:
@@ -221,16 +238,25 @@ class Record:
 
     A file that is already there is added to: the screen shows its last run. A wrong call raises ``ValueError``. The test
     does not depend on the file: the first write that fails is reported once and ends the record, not the test.
+
+    ``hide``: what the screen hides in this run besides its settings, ``{"words": [...], "prompts": [...]}``.
     """
 
-    def __init__(self, path: str | Path, questions: Iterable[Mapping[str, Any]], repeat: int = 1) -> None:
+    def __init__(
+        self,
+        path: str | Path,
+        questions: Iterable[Mapping[str, Any]],
+        repeat: int = 1,
+        hide: Mapping[str, list[str]] | None = None,
+    ) -> None:
         self.path = Path(path)
         self._lock = threading.Lock()
         self._lost = False
         self._asked: dict[Key, float] = {}
         self._took: dict[Key, float] = {}
         self._check, self._count = Reader(), 0
-        self._write({"event": "start", "format": FORMAT, "repeat": repeat, "questions": [dict(q) for q in questions]})
+        line = {"event": "start", "format": FORMAT, "repeat": repeat, "questions": [dict(q) for q in questions]}
+        self._write({**line, "hide": dict(hide)} if hide else line)
 
     def _write(self, line: dict[str, Any]) -> None:
         raw = json.dumps({"event": line["event"], "at": round(time.time(), 1), **line}, ensure_ascii=False, allow_nan=False)
@@ -270,11 +296,12 @@ class Record:
         if (id, attempt) in self._asked:
             self._took[id, attempt] = now - self._asked[id, attempt]
 
-    def result(self, id: str, result: str, seconds: float | None = None, attempt: int = 1) -> None:
-        """How it went. Without ``seconds`` it is the time from :meth:`ask` to :meth:`answer`, when both were called."""
+    def result(self, id: str, result: str, seconds: float | None = None, attempt: int = 1, reason: str = "") -> None:
+        """How it went. Without ``seconds`` it is the time from :meth:`ask` to :meth:`answer`, when both were called.
+        ``reason``: why no answer came, shown in its place."""
         took = self._took.get((id, attempt)) if seconds is None else seconds
         line = {"id": id, "attempt": attempt, "result": result, "seconds": None if took is None else round(took, 1)}
-        self._write({"event": "result", **line})
+        self._write({"event": "result", **line, **({"reason": reason} if reason else {})})
 
     def end(self) -> None:
         """The run is over, all of it or not."""

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import contextlib
+import io
 import subprocess
 import sys
 import tempfile
@@ -12,6 +14,7 @@ if sys.platform != "win32":
 
 from haze_evalwall import app, exchange
 from haze_evalwall import window as console
+from haze_evalwall.settings import make
 
 Area, Display = console.Area, console.Display
 
@@ -203,6 +206,16 @@ class ConsoleWindowTest(unittest.TestCase):
 
 
 class CommandTest(unittest.TestCase):
+    def test_what_the_opening_program_has_set_is_not_taken_from_the_command(self) -> None:
+        for option in ("--settings", "--name"):
+            with mock.patch.object(app, "show") as shown, contextlib.redirect_stderr(io.StringIO()) as said, self.assertRaises(SystemExit):
+                app.main(["run.jsonl", option, "x"], make({}))
+            shown.assert_not_called()
+            self.assertIn("set by the program", said.getvalue())
+        with mock.patch.object(app, "show", return_value=0) as shown:
+            app.main(["run.jsonl"], make({}), (1, 2))
+        self.assertEqual(shown.call_args.args[-1], (1, 2))
+
     def test_it_closes_only_what_it_started_and_no_window_is_asked_twice(self) -> None:
         started = [mock.Mock(), mock.Mock()]
         started[1].wait.side_effect = [app.subprocess.TimeoutExpired("x", 1), 0]

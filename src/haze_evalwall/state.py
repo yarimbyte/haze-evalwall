@@ -10,6 +10,7 @@ Every text of the run goes through :class:`~haze_evalwall.mask.Mask` first, a re
 
 from __future__ import annotations
 
+import contextlib
 import getpass
 import hashlib
 import json
@@ -19,6 +20,7 @@ import sys
 import threading
 import time
 from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -26,7 +28,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 from .gauges import Gauges
-from .mask import Mask
+from .mask import Mask, prompt_shingles
 from .record import Answer, FormatError, Key, Question, Result, Run, parse
 from .settings import Settings
 
@@ -62,6 +64,8 @@ class Arm:
     run: str = ""
     asked: dict[Key, float] = field(default_factory=dict)
     changed_at: float = 0.0
+    hide_words: list[str] = field(default_factory=list)
+    hide_prompts: list[Path] = field(default_factory=list)
 
     @property
     def answers(self) -> int | None:
@@ -100,6 +104,8 @@ def read_arm(spec: ArmSpec, files: Files) -> Arm:
     arm = Arm(
         spec.name, "running", entries, run.questions, run.repeat, run.began_at, None, run.name, run.asked, changed_at
     )  # fmt: skip
+    # Its paths are relative to the record's folder.
+    arm.hide_words, arm.hide_prompts = run.hide_words, [spec.path.parent / Path(place).expanduser() for place in run.hide_prompts]
     if len(run.results) == arm.answers:
         arm.status, arm.asked, arm.ended_at = "done", {}, list(run.results.values())[-1].at
     elif run.ended_at is not None:
@@ -141,6 +147,7 @@ def show_entry(entry: Entry, mask: Mask, settings: Settings) -> dict[str, Any]:
     answer = mask(clean_answer(came.text))
     steps = tool_steps(came.steps, settings, mask)
     silent = "no_answer" if entry.answer is None else "only_tools" if steps else "silent"
+    reason = mask(entry.result.reason.strip()) if entry.result else ""
     seconds = entry.result.seconds if entry.result else None
     return {
         "result": result_name(entry.result, settings, mask) if entry.result else None,
@@ -149,7 +156,7 @@ def show_entry(entry: Entry, mask: Mask, settings: Settings) -> dict[str, Any]:
         "thought_words": len(thought.split()),
         "steps": steps,
         "answer": answer,
-        "silent": None if answer else settings.say(silent),
+        "silent": None if answer else reason or settings.say(silent),
         "seconds": None if seconds is None else round(seconds),
     }
 
@@ -270,20 +277,6 @@ def build_state(arms: list[Arm], mask: Mask, settings: Settings) -> dict[str, An
     return {"arms": shown, "questions": questions, "running": running, "latest": latest}
 
 
-def quoted(value: Any, mask: Mask, thought: bool) -> str:
-    """The beginning of a value of the record. Its texts are masked before they are quoted, where a border may be ``\\n``,
-    and the whole again, for a number."""
-
-    def masked(part: Any) -> Any:
-        if isinstance(part, str):
-            return mask(part, thought)
-        if isinstance(part, dict):
-            return {mask(name): masked(one) for name, one in part.items()}
-        return [masked(one) for one in part] if isinstance(part, list) else part
-
-    return mask(json.dumps(masked(value), ensure_ascii=False))[:60]
-
-
 class Exam:
     """The records of the arms, read on demand into the screen's state."""
 
@@ -291,10 +284,29 @@ class Exam:
         self.specs, self.settings = specs, settings
         self.files = Files()
         self._lock = threading.Lock()
-        hide = settings.hide
+        self._masked_for: list[str] | None = None
+        self._mask_for([])
+
+    def _mask_for(self, arms: list[Arm]) -> bool:
+        """Makes the mask of the settings and of what the arms' runs say to hide, anew for each run: the next one in a file
+        may have another text at the same place. ``False`` when a prompt of theirs cannot be read: what it should hide
+        would be shown."""
+        runs = [arm.run for arm in arms]
+        if runs == self._masked_for:
+            return True
+        hide, shingles = self.settings.hide, set(self.settings.hide.shingles)
+        try:
+            for place in (place for arm in arms for place in arm.hide_prompts):
+                if not (passages := prompt_shingles(place)):
+                    return False
+                shingles |= passages
+        except (OSError, ValueError):
+            return False
         # This computer's own name and its user's are never shown.
-        words = [*hide.words, platform.node(), getpass.getuser()]
-        self.mask = Mask(words, hide.shingles, hide.folders, hide.patterns, hide.thoughts_about)
+        words = [*hide.words, *(word for arm in arms for word in arm.hide_words), platform.node(), getpass.getuser()]
+        self.mask = Mask(words, shingles, hide.folders, hide.patterns, hide.thoughts_about)
+        self._masked_for = runs
+        return True
 
     def _arms(self) -> list[Arm]:
         return [read_arm(spec, self.files) for spec in self.specs]
@@ -335,9 +347,10 @@ class Exam:
                 try:
                     arms.append(read_arm(spec, self.files))
                 except FormatError as problem:
-                    about = {**problem.about, "value": quoted(problem.about.get("value"), self.mask, problem.about.get("field") == "thought")}
-                    said = self.settings.problems[problem.code].format(**about)
+                    said = self.settings.problems[problem.code].format(**problem.about)
                     return {"refused": f"{spec.name}: {said}" if spec.name else said}
+            if not self._mask_for(arms):
+                return {"refused": self.settings.problems["no_prompt"]}
             return build_state(arms, self.mask, self.settings)
 
 
@@ -389,6 +402,9 @@ class Server(ThreadingHTTPServer):
             super().handle_error(request, client_address)
 
 
-def serve(exam: Exam, gauges: Gauges | None = None) -> Server:
-    """Only this computer reaches it, on a port that was free."""
-    return Server(("127.0.0.1", 0), handler(exam, gauges))
+def serve(exam: Exam, gauges: Gauges | None = None, ports: Iterable[int] = (0,)) -> Server:
+    """Only this computer reaches it, on the first of ``ports`` that is free; 0 is any free one."""
+    for port in ports:
+        with contextlib.suppress(OSError):
+            return Server(("127.0.0.1", port), handler(exam, gauges))
+    raise OSError("no port is free")

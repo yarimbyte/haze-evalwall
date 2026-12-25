@@ -71,13 +71,20 @@ class MaskTest(unittest.TestCase):
         self.assertEqual(Mask(thoughts_about=["<system>"])("Fine. My <system> text says so.", thought=True), f"Fine. {HIDDEN}")
         self.assertEqual(Mask()(thought, thought=True), thought)
 
-    def test_a_long_line_takes_no_time(self) -> None:
-        mask = Mask(["Kuzgun", "Örnek Şirket"], {("a",) * PROMPT_WORDS}, thoughts_about=["prompt"])
+    def test_a_long_line_takes_no_more_than_its_length(self) -> None:
+        def seconds(text: str) -> float:
+            took = []
+            for _ in range(3):  # The fastest is the one the computer disturbed least.
+                mask = Mask(["Kuzgun", "Örnek Şirket"], {("a",) * PROMPT_WORDS}, thoughts_about=["prompt"])
+                began = time.perf_counter()
+                mask(text, thought=True)
+                took.append(time.perf_counter() - began)
+            return min(took)
+
         for piece in ("a", "a ", "a.", "a/", "a\\", "ab:", "1", "1 ", "1.", "$a", "%a", "k u z", "-", "+", "prompt ", "a@", "::", "C:/a ", "port ", "=/a", "D:\\a b ", "C:/A B "):
             with self.subTest(piece=piece):
-                began = time.perf_counter()
-                mask((piece * 40_000)[:40_000], thought=True)
-                self.assertLess(time.perf_counter() - began, 2)
+                # 8 times the text: 8 times as long when it is walked once, 64 times when once per letter.
+                self.assertLess(seconds((piece * 40_000)[:40_000]) / seconds((piece * 5_000)[:5_000]), 32)
 
     def test_own_patterns_are_hidden_too(self) -> None:
         mask = Mask(patterns=[r"\brobot-\d+"])

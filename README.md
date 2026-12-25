@@ -25,7 +25,7 @@ haze-evalwall only shows a test. Asking the questions and grading the answers st
 You need Python 3.11 or newer and [git](https://git-scm.com), nothing else:
 
 ```sh
-pip install "haze-evalwall @ git+https://github.com/yarimbyte/haze-evalwall@v0.1.1"
+pip install "haze-evalwall @ git+https://github.com/yarimbyte/haze-evalwall@v0.2.0"
 haze-evalwall --example
 ```
 

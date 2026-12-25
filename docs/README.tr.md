@@ -25,7 +25,7 @@ haze-evalwall testi yalnızca gösterir. Soruları sormak ve cevaplara not verme
 Python 3.11 ya da üstü ve [git](https://git-scm.com) yeter, başka bir şey gerekmez:
 
 ```sh
-pip install "haze-evalwall @ git+https://github.com/yarimbyte/haze-evalwall@v0.1.1"
+pip install "haze-evalwall @ git+https://github.com/yarimbyte/haze-evalwall@v0.2.0"
 haze-evalwall --example --language tr
 ```
 
