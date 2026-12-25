@@ -49,6 +49,7 @@ class Result:
     result: str
     seconds: float | None
     at: float
+    reason: str = ""  # why there is no answer
 
 
 @dataclass
@@ -144,7 +145,7 @@ class Reader:
             seconds = line.get("seconds", (int, float), None)
             if seconds is not None and seconds < 0:
                 raise line.wrong("seconds", seconds)
-            run.results[key] = Result(line.get("result", str), seconds, at)
+            run.results[key] = Result(line.get("result", str), seconds, at, line.get("reason", str, ""))
             run.asked.pop(key, None)
 
 
@@ -295,11 +296,12 @@ class Record:
         if (id, attempt) in self._asked:
             self._took[id, attempt] = now - self._asked[id, attempt]
 
-    def result(self, id: str, result: str, seconds: float | None = None, attempt: int = 1) -> None:
-        """How it went. Without ``seconds`` it is the time from :meth:`ask` to :meth:`answer`, when both were called."""
+    def result(self, id: str, result: str, seconds: float | None = None, attempt: int = 1, reason: str = "") -> None:
+        """How it went. Without ``seconds`` it is the time from :meth:`ask` to :meth:`answer`, when both were called.
+        ``reason``: why no answer came, shown in its place."""
         took = self._took.get((id, attempt)) if seconds is None else seconds
         line = {"id": id, "attempt": attempt, "result": result, "seconds": None if took is None else round(took, 1)}
-        self._write({"event": "result", **line})
+        self._write({"event": "result", **line, **({"reason": reason} if reason else {})})
 
     def end(self) -> None:
         """The run is over, all of it or not."""

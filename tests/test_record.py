@@ -100,11 +100,12 @@ class WriteTest(unittest.TestCase):
             record.ask("a", 2)
             record.answer("a", "Yes, ğ.", "Hm.", [{"tool": "notes"}, {"text": "Counted"}], attempt=2)
             record.result("a", "right", attempt=2)
-            record.result("b", "wrong", 1.26)
+            record.result("b", "wrong", 1.26, reason="Time was up.")
         run = parse(self.path.read_text(encoding="utf-8"))
         steps = [{"tool": "notes", "state": "done"}, {"text": "Counted"}]
         self.assertEqual(run.answers, {("a", 2): Answer("Yes, ğ.", "Hm.", steps, run.answers["a", 2].at)})
         self.assertEqual((run.results["a", 2].seconds, run.results["b", 1].seconds), (0.0, 1.3))
+        self.assertEqual((run.results["a", 2].reason, run.results["b", 1].reason), ("", "Time was up."))
         self.assertIsNotNone(run.ended_at)
 
     def test_a_run_can_say_what_to_hide(self) -> None:

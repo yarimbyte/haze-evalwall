@@ -49,6 +49,7 @@ Leave the line out when no answer came, for example after a timeout.
 |---|---|
 | `result` | `right`, `flawed`, `wrong`, `skipped`, `unmeasured`, or a name from your [settings](settings.md#results) |
 | `seconds` | How long the answer took. Without it, the answer does not count for the average |
+| `reason` | Why there is no answer, in a sentence, such as `"The time was up."`. The screen shows it where the answer would stand |
 
 Each answer has one result. Your test decides it; the screen only counts.
 

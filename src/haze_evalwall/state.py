@@ -147,6 +147,7 @@ def show_entry(entry: Entry, mask: Mask, settings: Settings) -> dict[str, Any]:
     answer = mask(clean_answer(came.text))
     steps = tool_steps(came.steps, settings, mask)
     silent = "no_answer" if entry.answer is None else "only_tools" if steps else "silent"
+    reason = mask(entry.result.reason.strip()) if entry.result else ""
     seconds = entry.result.seconds if entry.result else None
     return {
         "result": result_name(entry.result, settings, mask) if entry.result else None,
@@ -155,7 +156,7 @@ def show_entry(entry: Entry, mask: Mask, settings: Settings) -> dict[str, Any]:
         "thought_words": len(thought.split()),
         "steps": steps,
         "answer": answer,
-        "silent": None if answer else settings.say(silent),
+        "silent": None if answer else reason or settings.say(silent),
         "seconds": None if seconds is None else round(seconds),
     }
 

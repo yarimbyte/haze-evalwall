@@ -203,6 +203,17 @@ class WhatIsShownTest(RunCase):
                 self.write(line)
                 self.assertNotRegex(self.state()["refused"], "(?i)kuzgun|ali@|532")
 
+    def test_a_result_says_why_there_is_no_answer(self) -> None:
+        self.given["hide"] = {"words": ["Kuzgun"]}
+        self.start("ab")
+        for id in "ab":
+            self.ask(id)
+        self.answer("b", "Fine.")
+        for id in "ab":
+            self.write({"event": "result", "id": id, "result": "unmeasured", "reason": "Kuzgun had no room for it."})
+        told = [question["answers"][0] for question in self.state()["questions"]]
+        self.assertEqual([(one["answer"], one["silent"]) for one in told], [("", f"{HIDDEN} had no room for it."), ("Fine.", None)])
+
     def test_a_text_is_masked_once_however_often_the_screen_asks(self) -> None:
         self.start("ab")
         self.whole("a")
